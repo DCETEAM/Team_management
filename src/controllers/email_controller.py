@@ -3,6 +3,8 @@ import ssl
 import os
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.header import Header
+from email.utils import formataddr, parseaddr
 from email.mime.base import MIMEBase
 from email.mime.image import MIMEImage
 from email import encoders
@@ -148,28 +150,52 @@ def send_enrollment_email(
 
 
 
+def _normalize_email(addr):
+    if not addr:
+        return None
+    text = str(addr).strip()
+    if not text:
+        return None
+    _, email = parseaddr(text)
+    email = (email or text).strip()
+    return email if "@" in email else None
+
+
 def send_html_email(to_emails, subject, html_body, cc_emails=None, reply_to=None):
     """Send HTML email to one or more recipients (optional CC)."""
-    to_list = [e.strip() for e in (to_emails if isinstance(to_emails, (list, tuple)) else [to_emails]) if e and str(e).strip()]
+    to_list = [
+        e
+        for e in (
+            _normalize_email(x)
+            for x in (to_emails if isinstance(to_emails, (list, tuple)) else [to_emails])
+        )
+        if e
+    ]
     if not to_list:
         return {"error": "No recipient email address"}
 
-    cc_list = [e.strip() for e in (cc_emails or []) if e and str(e).strip()]
-    cc_list = [e for e in cc_list if e.lower() not in {t.lower() for t in to_list}]
+    cc_list = [
+        e
+        for e in (_normalize_email(x) for x in (cc_emails or []))
+        if e and e.lower() not in {t.lower() for t in to_list}
+    ]
+
+    reply_norm = _normalize_email(reply_to)
 
     try:
         msg = MIMEMultipart("alternative")
-        msg["From"] = f"{SMTP_CONFIG['sender_name']} <{SMTP_CONFIG['from_email']}>"
+        msg["From"] = formataddr((SMTP_CONFIG["sender_name"], SMTP_CONFIG["from_email"]))
         msg["To"] = ", ".join(to_list)
         if cc_list:
             msg["Cc"] = ", ".join(cc_list)
-        msg["Subject"] = subject
-        if reply_to:
-            msg["Reply-To"] = reply_to
-        msg.attach(MIMEText(html_body, "html"))
+        msg["Subject"] = str(Header(subject or "Notification", "utf-8"))
+        if reply_norm:
+            msg["Reply-To"] = reply_norm
+        msg.attach(MIMEText(html_body or "", "html", "utf-8"))
 
         recipients = to_list + cc_list
-        with smtplib.SMTP_SSL(SMTP_CONFIG["host"], SMTP_CONFIG["port"]) as server:
+        context = ssl.create_default_context()
+        with smtplib.SMTP_SSL(SMTP_CONFIG["host"], SMTP_CONFIG["port"], context=context) as server:
             server.login(SMTP_CONFIG["username"], SMTP_CONFIG["password"])
             server.sendmail(SMTP_CONFIG["from_email"], recipients, msg.as_string())
         return {"success": True, "message": "Email sent successfully"}

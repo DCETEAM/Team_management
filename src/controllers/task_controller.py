@@ -322,6 +322,8 @@ def get_tasks_by_sprint(sprint_id, decoded_payload=None):
                 "allocation_id": task.allocation_id,
                 "status_id": task.status_id,
                 "status_name": task.status.name if task.status else None,
+                "status_is_review": bool(task.status.is_review) if task.status else False,
+                "status_is_completed": bool(task.status.is_completed) if task.status else False,
                 "title": task.title,
                 "description": task.description,
                 "goal": task.goal,

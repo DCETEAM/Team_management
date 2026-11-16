@@ -15,6 +15,7 @@ from src.services.leave_mail_service import (
     admin_by_id,
     resolve_compose_mail,
     save_user_mail_template,
+    normalize_admin_ids,
     _admin_recipient_row,
 )
 
@@ -48,7 +49,11 @@ def create_leave_request(decoded_payload):
         attachment_path = data.get("attachment_path")
         remark = data.get("remark")
         mail_to_admin_id = data.get("mail_to_admin_id")
-        mail_cc_admin_ids = data.get("mail_cc_admin_ids") or []
+        try:
+            mail_to_admin_id = int(mail_to_admin_id) if mail_to_admin_id not in (None, "") else None
+        except (TypeError, ValueError):
+            mail_to_admin_id = None
+        mail_cc_admin_ids = normalize_admin_ids(data.get("mail_cc_admin_ids") or [])
         send_notification_email = data.get("send_notification_email", True)
         mail_subject = (data.get("mail_subject") or "").strip()
         mail_body = (data.get("mail_body") or "").strip()

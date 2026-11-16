@@ -313,12 +313,36 @@ def start_sprint_with_move(sprint_id, decoded_payload=None):
         if not new_sprint:
             return jsonify({"message": "Sprint not found", "status": 0}), 404
         
-        data = request.get_json()
+        data = request.get_json() or {}
         current_active_sprint_id = data.get("current_active_sprint_id")
         
         current_active_sprint = None
         if current_active_sprint_id:
             current_active_sprint = Sprint.query.get(current_active_sprint_id)
+        
+        if current_active_sprint:
+            review_in_sprint = (
+                Task.query.join(TaskStatus, Task.status_id == TaskStatus.id)
+                .filter(
+                    Task.sprint_id == current_active_sprint.id,
+                    TaskStatus.is_review.is_(True),
+                )
+                .count()
+            )
+            if review_in_sprint > 0:
+                return (
+                    jsonify(
+                        {
+                            "message": (
+                                f"Cannot start a new sprint: {review_in_sprint} task(s) are still "
+                                "in Review on the active sprint. Approve or send them back before continuing."
+                            ),
+                            "status": 0,
+                            "review_task_count": review_in_sprint,
+                        }
+                    ),
+                    400,
+                )
         
         # End current active sprint
         if current_active_sprint:
@@ -326,16 +350,16 @@ def start_sprint_with_move(sprint_id, decoded_payload=None):
             current_active_sprint.sprint_status = 2
             current_active_sprint.updated_by = decoded_payload.get("user_id") if decoded_payload else None
         
-        # Move all non-completed tasks from current active sprint to new sprint
+        # Move in-progress tasks only (completed + review stay on the ended sprint)
         if current_active_sprint:
-            # Get all tasks in current sprint
             all_tasks = Task.query.filter_by(sprint_id=current_active_sprint.id).all()
             for task in all_tasks:
-                # Check if task is not completed (using task's status is_completed)
                 task_status = TaskStatus.query.get(task.status_id)
-                if not task_status or not task_status.is_completed:
-                    # Move this task to new sprint
-                    task.sprint_id = new_sprint.id
+                if not task_status:
+                    continue
+                if task_status.is_completed or task_status.is_review:
+                    continue
+                task.sprint_id = new_sprint.id
         
         # Start new sprint
         new_sprint.status = "ACTIVE"

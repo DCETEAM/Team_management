@@ -44,9 +44,23 @@ def admin_emails_by_ids(admin_ids):
 
 
 def admin_by_id(admin_id):
-    if not admin_id:
+    if admin_id is None or admin_id == "":
+        return None
+    try:
+        admin_id = int(admin_id)
+    except (TypeError, ValueError):
         return None
     return Admin.query.get(admin_id)
+
+
+def normalize_admin_ids(admin_ids):
+    out = []
+    for raw in admin_ids or []:
+        try:
+            out.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def _type_label(leave_type, leave_subtype):
@@ -69,7 +83,11 @@ def _date_line(leave_payload):
 
 
 def get_user_mail_template(role_id, role):
-    return LeaveMailUserTemplate.query.filter_by(role_id=role_id, role=role).first()
+    try:
+        return LeaveMailUserTemplate.query.filter_by(role_id=role_id, role=role).first()
+    except Exception:
+        db.session.rollback()
+        return None
 
 
 def save_user_mail_template(role_id, role, subject, body):
@@ -166,8 +184,13 @@ def build_leave_request_mail(requester, leave_payload, to_admin):
     approver_name = to_admin.get("name") or "Approver"
     type_label = _type_label(leave_payload.get("type"), leave_payload.get("leave_subtype"))
     date_line = _date_line(leave_payload)
-    reason = leave_payload.get("reason") or ""
-    remark = leave_payload.get("remark") or ""
+    reason = html.escape(leave_payload.get("reason") or "")
+    remark = html.escape(leave_payload.get("remark") or "")
+    requester_name_e = html.escape(requester_name)
+    requester_email_e = html.escape(requester_email or "email not on file")
+    approver_name_e = html.escape(approver_name)
+    type_label_e = html.escape(type_label)
+    date_line_e = html.escape(date_line)
 
     subject = f"Leave / Permission Request — {requester_name} ({type_label})"
 
@@ -176,21 +199,21 @@ def build_leave_request_mail(requester, leave_payload, to_admin):
 <div style="max-width:640px;margin:0 auto;background:#fff;border-radius:12px;padding:28px;border:1px solid #e2e8f0;">
   <h2 style="margin:0 0 8px;color:#0f172a;">Leave &amp; Permission Request</h2>
   <p style="color:#64748b;margin:0 0 20px;">Submitted via Dce Task Manager</p>
-  <p>Dear <strong>{approver_name}</strong>,</p>
+  <p>Dear <strong>{approver_name_e}</strong>,</p>
   <p>
-    <strong>{requester_name}</strong>
-    ({requester_email or "email not on file"}) is requesting your review for the following:
+    <strong>{requester_name_e}</strong>
+    ({requester_email_e}) is requesting your review for the following:
   </p>
   <table style="width:100%;border-collapse:collapse;margin:16px 0;">
-    <tr><td style="padding:8px 0;color:#64748b;width:140px;">Request type</td><td style="padding:8px 0;"><strong>{type_label}</strong></td></tr>
-    <tr><td style="padding:8px 0;color:#64748b;">Date / time</td><td style="padding:8px 0;"><strong>{date_line}</strong></td></tr>
+    <tr><td style="padding:8px 0;color:#64748b;width:140px;">Request type</td><td style="padding:8px 0;"><strong>{type_label_e}</strong></td></tr>
+    <tr><td style="padding:8px 0;color:#64748b;">Date / time</td><td style="padding:8px 0;"><strong>{date_line_e}</strong></td></tr>
     <tr><td style="padding:8px 0;color:#64748b;vertical-align:top;">Reason</td><td style="padding:8px 0;">{reason}</td></tr>
     {f'<tr><td style="padding:8px 0;color:#64748b;">Remark</td><td style="padding:8px 0;">{remark}</td></tr>' if remark else ''}
   </table>
   <p style="background:#eff6ff;border-left:4px solid #2563eb;padding:12px 16px;border-radius:6px;">
     Please sign in to <strong>Dce Task Manager → Leave &amp; Permissions</strong> to approve or reject this request.
   </p>
-  <p style="color:#64748b;font-size:13px;margin-top:24px;">Regards,<br>{requester_name}</p>
+  <p style="color:#64748b;font-size:13px;margin-top:24px;">Regards,<br>{requester_name_e}</p>
 </div>
 </body></html>
 """
@@ -243,9 +266,12 @@ def send_leave_submission_email(
         html = plain_body_to_html(mail_body)
     else:
         subject, html = build_leave_request_mail(requester, leave_payload, to_row)
-    cc_emails = admin_emails_by_ids(cc_admin_ids or [])
-    reply_to = requester.get("email")
-    return send_html_email(to_admin.email, subject, html, cc_emails=cc_emails, reply_to=reply_to)
+    cc_emails = admin_emails_by_ids(normalize_admin_ids(cc_admin_ids))
+    reply_to = (requester.get("email") or "").strip() or None
+    to_address = (to_admin.email or "").strip()
+    if not to_address:
+        return {"error": "Approver admin has no email on file"}
+    return send_html_email(to_address, subject, html, cc_emails=cc_emails, reply_to=reply_to)
 
 
 def send_leave_decision_email(leave, status, review_comment, reviewer_role, reviewer_role_id):
