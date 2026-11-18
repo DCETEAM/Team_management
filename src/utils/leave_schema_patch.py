@@ -18,6 +18,10 @@ def ensure_leave_request_mail_columns(db):
             statements.append(
                 "ALTER TABLE leave_requests ADD COLUMN notify_cc_admin_ids TEXT NULL"
             )
+        if "leave_category" not in cols:
+            statements.append(
+                "ALTER TABLE leave_requests ADD COLUMN leave_category VARCHAR(20) NOT NULL DEFAULT 'normal'"
+            )
         for sql in statements:
             db.session.execute(text(sql))
         if statements:

@@ -9,6 +9,7 @@ class LeaveRequest(db.Model):
     role = db.Column(db.String(50), nullable=False)
     type = db.Column(db.String(20), nullable=False) # leave | permission
     leave_subtype = db.Column(db.String(20), nullable=True) # full_day | half_day (only for leave type)
+    leave_category = db.Column(db.String(20), nullable=False, default="normal")  # normal | religious
     reason = db.Column(db.Text, nullable=False)
     start_date = db.Column(db.Date, nullable=False)
     end_date = db.Column(db.Date, nullable=False)

@@ -8,6 +8,7 @@ from werkzeug.utils import secure_filename
 import os
 from src.utils.date_utils import safe_isoformat
 from config import Config
+from src.services.leave_quota_service import collect_leave_quota_warnings
 from src.services.leave_mail_service import (
     list_leave_mail_admins,
     send_leave_submission_email,
@@ -41,6 +42,9 @@ def create_leave_request(decoded_payload):
         role = decoded_payload.get("role")
         leave_type = data.get("type")  # leave | permission
         leave_subtype = data.get("leave_subtype")  # full_day | half_day (only for leave)
+        leave_category_val = (data.get("leave_category") or "normal").strip().lower()
+        if leave_category_val not in ("normal", "religious"):
+            leave_category_val = "normal"
         reason = data.get("reason")
         start_date_str = data.get("start_date")
         end_date_str = data.get("end_date")
@@ -90,7 +94,18 @@ def create_leave_request(decoded_payload):
             if duration_hours > 1:
                 leave_type = "leave"
                 leave_subtype = "half_day"
+                leave_category_val = "normal"
                 converted_to_leave = True
+
+        quota_warnings = collect_leave_quota_warnings(
+            role_id,
+            role,
+            leave_type,
+            leave_subtype,
+            leave_category_val,
+            start_date,
+            end_date,
+        )
 
         # Auto-approve superadmin requests
         initial_status = "pending"
@@ -102,6 +117,7 @@ def create_leave_request(decoded_payload):
             role=role,
             type=leave_type,
             leave_subtype=leave_subtype,
+            leave_category=leave_category_val if leave_type == "leave" else "normal",
             reason=reason,
             start_date=start_date,
             end_date=end_date,
@@ -163,7 +179,15 @@ def create_leave_request(decoded_payload):
         if mail_warning:
             response_msg += f" (Email could not be sent: {mail_warning})"
 
-        return jsonify({"msg": response_msg, "status": 1, "leave_id": new_leave.id, "mail_warning": mail_warning}), 201
+        return jsonify(
+            {
+                "msg": response_msg,
+                "status": 1,
+                "leave_id": new_leave.id,
+                "mail_warning": mail_warning,
+                "quota_warnings": quota_warnings or [],
+            }
+        ), 201
     except Exception as e:
         db.session.rollback()
         return jsonify({"success": 0, "error": str(e)}), 500
@@ -200,6 +224,7 @@ def get_all_leave_requests(decoded_payload):
                 "person": person,
                 "type": leave.type,
                 "leave_subtype": leave.leave_subtype,
+                "leave_category": getattr(leave, "leave_category", None) or "normal",
                 "reason": leave.reason,
                 "start_date": safe_isoformat(leave.start_date),
                 "end_date": safe_isoformat(leave.end_date),
@@ -237,6 +262,7 @@ def get_my_leave_requests(decoded_payload):
                 "person": person,
                 "type": leave.type,
                 "leave_subtype": leave.leave_subtype,
+                "leave_category": getattr(leave, "leave_category", None) or "normal",
                 "reason": leave.reason,
                 "start_date": safe_isoformat(leave.start_date),
                 "end_date": safe_isoformat(leave.end_date),
@@ -306,6 +332,7 @@ def get_leave_request_by_id(leave_id, decoded_payload):
             "person": person,
             "type": leave.type,
             "leave_subtype": leave.leave_subtype,
+            "leave_category": getattr(leave, "leave_category", None) or "normal",
             "reason": leave.reason,
             "start_date": safe_isoformat(leave.start_date),
             "end_date": safe_isoformat(leave.end_date),
