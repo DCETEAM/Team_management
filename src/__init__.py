@@ -102,6 +102,12 @@ def create_app():
             ensure_leave_request_mail_columns(db)
         except Exception as e:
             logging.warning("Leave schema patch failed: %s", e)
+        try:
+            from src.utils.task_schema_patch import ensure_task_client_meeting_column
+
+            ensure_task_client_meeting_column(db)
+        except Exception as e:
+            logging.warning("Task schema patch failed: %s", e)
 
     @app.teardown_request
     def _teardown_db_session(exc):

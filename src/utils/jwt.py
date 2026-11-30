@@ -10,7 +10,7 @@ ALGORITHM = "HS256"
 
 def generate_jwt_token(userid, role_id=None, role=None, is_refresh=False):
     expiration = datetime.datetime.utcnow() + (
-        datetime.timedelta(days=7) if is_refresh else datetime.timedelta(hours=24)
+        datetime.timedelta(days=30) if is_refresh else datetime.timedelta(days=3)
     )
 
     payload = {

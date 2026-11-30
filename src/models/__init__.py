@@ -22,3 +22,12 @@ from src.models.activity_log_model import ActivityLog
 from src.models.attendance_status_model import AttendanceStatus
 from src.models.attendance_setting_model import AttendanceSetting
 from src.models.task_status_history_model import TaskStatusHistory
+from src.models.quotation_model import (
+    DocumentSequence,
+    Quotation,
+    QuotationFeature,
+    AdditionalQuotation,
+    AdditionalQuotationFeature,
+    QuotationPayment,
+    PaymentAuditLog,
+)

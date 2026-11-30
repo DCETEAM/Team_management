@@ -13,6 +13,18 @@ from src.models.worker_model import Worker
 from src.utils.jwt import decode_jwt_token, generate_jwt_token
 from src.utils.image_utils import save_image
 from src.controllers.email_controller import send_otp_email
+from src.utils.quotation_auth import admin_position_for_user
+
+
+def auth_role_extras(user):
+    try:
+        if user.role in ("superadmin", "admin", "scrum"):
+            position, is_superadmin = admin_position_for_user(user.role, user.role_id)
+            return {"position": position, "is_superadmin": is_superadmin}
+    except Exception:
+        pass
+    return {"position": None, "is_superadmin": False}
+
 
 def register_controller():
     try:
@@ -101,7 +113,7 @@ def login_controller():
         if not user or not bcrypt.checkpw(
             password.encode("utf-8"), user.password.encode("utf-8")
         ):
-            return jsonify({"message": "Invalid credentials", "status": 0}), 401
+            return jsonify({"message": "Invalid credentials", "status": 0}), 400
 
         # Check User.is_active first
         if not user.is_active:
@@ -142,6 +154,7 @@ def login_controller():
             "status": 1,
             "profile_onboarding_completed": bool(user.profile_onboarding_completed),
             "profile_onboarding_skipped": bool(getattr(user, "profile_onboarding_skipped", False)),
+            **auth_role_extras(user),
         }), 200
 
     except Exception as e:
@@ -200,6 +213,7 @@ def google_login_controller():
             "status": 1,
             "profile_onboarding_completed": bool(user.profile_onboarding_completed),
             "profile_onboarding_skipped": bool(getattr(user, "profile_onboarding_skipped", False)),
+            **auth_role_extras(user),
         }), 200
 
     except Exception as e:
@@ -259,6 +273,7 @@ def microsoft_login_controller():
             "status": 1,
             "profile_onboarding_completed": bool(user.profile_onboarding_completed),
             "profile_onboarding_skipped": bool(getattr(user, "profile_onboarding_skipped", False)),
+            **auth_role_extras(user),
         }), 200
 
     except Exception as e:
@@ -275,6 +290,9 @@ def token_refresh_controller():
         refresh_token = refresh_token.split(" ")[1]
 
         identity = decode_jwt_token(refresh_token)
+        if not identity or identity.get("type") != "refresh":
+            return jsonify({"message": "Invalid or expired refresh token", "status": 0}), 401
+
         user = User.query.filter_by(id=identity["user_id"]).first()
 
         if not user:

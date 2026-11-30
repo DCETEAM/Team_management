@@ -159,6 +159,7 @@ def get_project_task_data(project_id, sprint_id=None, decoded_payload=None):
                 "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
                 "actual_hours": float(task.actual_hours) if task.actual_hours else None,
                 "remark": task.remark,
+                "is_client_meeting": bool(getattr(task, "is_client_meeting", False)),
                 "created_at": safe_isoformat(task.created_at),
                 **_serialize_task_review_fields(task),
             }

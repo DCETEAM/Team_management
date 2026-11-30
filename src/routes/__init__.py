@@ -26,6 +26,7 @@ from src.routes.monitor_route import monitor_bp
 from src.routes.dashboard_route import dashboard_bp
 from src.routes.learn_stack_route import learn_stack_bp
 from src.routes.project_credential_route import project_credential_bp
+from src.routes.quotation_route import quotation_bp
 
 ALL_BLUEPRINTS = (
     auth_bp,
@@ -56,6 +57,7 @@ ALL_BLUEPRINTS = (
     dashboard_bp,
     learn_stack_bp,
     project_credential_bp,
+    quotation_bp,
 )
 
 

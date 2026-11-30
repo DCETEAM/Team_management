@@ -58,6 +58,22 @@ def _serialize_task_review_approval(task):
     }
 
 
+def _parse_client_meeting_flag(value):
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return False
+
+
+def _client_meeting_json(task):
+    return bool(getattr(task, "is_client_meeting", False))
+
+
 def _subtasks_all_completed(task):
     if not task.sub_tasks or len(task.sub_tasks) == 0:
         return True
@@ -66,6 +82,20 @@ def _subtasks_all_completed(task):
         if not sub_task_status or not sub_task_status.is_completed:
             return False
     return True
+
+
+def _sprint_rejects_new_tasks(sprint_id):
+    if not sprint_id:
+        return None
+    sprint = Sprint.query.get(sprint_id)
+    if not sprint:
+        return "Sprint not found"
+    if sprint.sprint_status == 2 or (sprint.status or "").upper() in (
+        "COMPLETED",
+        "CANCELLED",
+    ):
+        return "Cannot add tasks to a completed sprint"
+    return None
 
 
 def create_task(decoded_payload=None):
@@ -91,6 +121,7 @@ def create_task(decoded_payload=None):
         estimated_hours = data.get("estimated_hours")
         actual_hours = data.get("actual_hours")
         remark = data.get("remark")
+        is_client_meeting = _parse_client_meeting_flag(data.get("is_client_meeting"))
         
         # Get assigned_by from:
         # 1. First check data for assigned_by_role_id and assigned_by_role (sent by frontend)
@@ -141,6 +172,11 @@ def create_task(decoded_payload=None):
                 }
             ), 403
 
+        if sprint_id:
+            sprint_block = _sprint_rejects_new_tasks(sprint_id)
+            if sprint_block:
+                return jsonify({"msg": sprint_block, "status": 0}), 400
+
         start_date = parse_date(start_date_str) if start_date_str else None
         due_date = parse_date(due_date_str) if due_date_str else None
         
@@ -170,7 +206,8 @@ def create_task(decoded_payload=None):
                     assigned_by=assigned_by_user_id if assigned_by_user_id else None, # Backward compatibility
                     estimated_hours=estimated_hours,
                     actual_hours=actual_hours,
-                    remark=remark
+                    remark=remark,
+                    is_client_meeting=is_client_meeting,
                 )
                 db.session.add(new_task)
                 db.session.flush()
@@ -195,7 +232,8 @@ def create_task(decoded_payload=None):
                 assigned_by=assigned_by_user_id if assigned_by_user_id else None, # Backward compatibility
                 estimated_hours=estimated_hours,
                 actual_hours=actual_hours,
-                remark=remark
+                remark=remark,
+                is_client_meeting=is_client_meeting,
             )
             db.session.add(new_task)
             db.session.flush()
@@ -266,6 +304,7 @@ def get_tasks_by_project(project_id, decoded_payload=None):
                 "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
                 "actual_hours": total_actual_hours,
                 "remark": task.remark,
+                "is_client_meeting": _client_meeting_json(task),
                 "created_at": task.created_at,
                 "members": enriched_members
             }
@@ -338,6 +377,7 @@ def get_tasks_by_sprint(sprint_id, decoded_payload=None):
                 "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
                 "actual_hours": total_actual_hours,
                 "remark": task.remark,
+                "is_client_meeting": _client_meeting_json(task),
                 "created_at": task.created_at,
                 "members": enriched_members
             }
@@ -407,6 +447,7 @@ def get_all_tasks(decoded_payload=None):
                 "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
                 "actual_hours": total_actual_hours,
                 "remark": task.remark,
+                "is_client_meeting": _client_meeting_json(task),
                 "created_at": task.created_at,
                 "members": enriched_members
             }
@@ -476,6 +517,7 @@ def get_task_by_id(task_id, decoded_payload=None):
             "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
             "actual_hours": total_actual_hours,
             "remark": task.remark,
+            "is_client_meeting": _client_meeting_json(task),
             "created_at": task.created_at,
             "members": enriched_members
         }
@@ -512,6 +554,7 @@ def update_task(task_id, decoded_payload=None):
             "estimated_hours",
             "actual_hours",
             "remark",
+            "is_client_meeting",
         }
         is_status_only = "status_id" in data and not any(k in data for k in mutating_fields)
 
@@ -588,7 +631,12 @@ def update_task(task_id, decoded_payload=None):
         if "project_id" in data:
             task.project_id = data["project_id"]
         if "sprint_id" in data:
-            task.sprint_id = data["sprint_id"]
+            new_sprint_id = data["sprint_id"]
+            if new_sprint_id != task.sprint_id:
+                sprint_block = _sprint_rejects_new_tasks(new_sprint_id)
+                if sprint_block:
+                    return jsonify({"msg": sprint_block, "status": 0}), 400
+            task.sprint_id = new_sprint_id
         if "allocation_id" in data:
             task.allocation_id = data["allocation_id"]
         if "status_id" in data:
@@ -626,6 +674,8 @@ def update_task(task_id, decoded_payload=None):
             task.actual_hours = data["actual_hours"]
         if "remark" in data:
             task.remark = data["remark"]
+        if "is_client_meeting" in data:
+            task.is_client_meeting = _parse_client_meeting_flag(data["is_client_meeting"])
             
         db.session.commit()
         return jsonify({"message": "Task updated successfully", "status": 1}), 200
@@ -875,6 +925,7 @@ def get_dashboard_tasks(decoded_payload=None):
                         "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
                         "actual_hours": total_actual_hours,
                         "remark": task.remark,
+                        "is_client_meeting": _client_meeting_json(task),
                         "created_at": safe_isoformat(task.created_at),
                         "members": enriched_members
                     }
@@ -1012,6 +1063,7 @@ def get_dashboard_tasks(decoded_payload=None):
                         "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
                         "actual_hours": total_actual_hours,
                         "remark": task.remark,
+                        "is_client_meeting": _client_meeting_json(task),
                         "created_at": safe_isoformat(task.created_at),
                         "members": enriched_members
                     }
@@ -1145,6 +1197,7 @@ def get_project_backlog(project_id, decoded_payload=None):
                 "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
                 "actual_hours": total_actual_hours,
                 "remark": task.remark,
+                "is_client_meeting": _client_meeting_json(task),
                 "created_at": safe_isoformat(task.created_at),
                 "members": enriched_members
             }
@@ -1242,6 +1295,7 @@ def get_project_backlog(project_id, decoded_payload=None):
                     "estimated_hours": float(task.estimated_hours) if task.estimated_hours else None,
                     "actual_hours": float(task.actual_hours) if task.actual_hours else None,
                     "remark": task.remark,
+                "is_client_meeting": _client_meeting_json(task),
                     "created_at": safe_isoformat(task.created_at),
                     "members": enriched_members
                 }
